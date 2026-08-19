@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: estagio
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: estagio_nexa
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U estagio"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://estagio:${DB_PASSWORD}@db:5432/estagio_nexa
+      JWT_SECRET: ${JWT_SECRET}
+      CORS_ORIGIN: ${CORS_ORIGIN}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+      PORT: 3333
+    volumes:
+      - ./templates:/app/templates
+      - output_data:/app/output
+    ports:
+      - "3333:3333"
+
+volumes:
+  db_data:
+  output_data:

@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  MONITOR
+  ESTAGIARIA
+  GESTOR
+}
+
+enum StatusRelatorio {
+  GERADO    // IA gerou o rascunho, aguardando confirmação de quem criou
+  POSTADO   // confirmado — vira o documento final
+  EXCLUIDO  // soft delete — mantém o registro pra auditoria
+}
+
+enum TipoPadrao {
+  GERAL
+  PROJETOS
+}
+
+enum TipoToken {
+  CONVITE      // primeiro acesso: define a senha e verifica o e-mail de uma vez
+  REDEFINICAO  // "esqueci a senha" de quem já tem conta ativa
+}
+
+// Token de uso único enviado por e-mail.
+//
+// Guardamos o HASH, nunca o token em si: quem ler o banco não pode redefinir
+// a senha de ninguém. O valor original existe só dentro do e-mail enviado.
+model TokenAcesso {
+  id        String    @id @default(cuid())
+
+  tokenHash String    @unique
+  tipo      TipoToken
+
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  expiraEm  DateTime
+  usadoEm   DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@map("tokens_acesso")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  nome         String
+  email        String   @unique
+  senhaHash    String
+  role         Role
+  ativo        Boolean  @default(true)
+
+  // Senha atribuída por terceiro (seed/reset) — enquanto true, o usuário só
+  // consegue chamar /auth/me e /auth/trocar-senha. Default true de propósito:
+  // todo usuário criado programaticamente nasce com senha que alguém mais viu.
+  senhaTemporaria Boolean @default(true)
+
+  // Preenchido quando a pessoa abre o link do convite e define a própria
+  // senha — é a prova de que o e-mail cadastrado existe e é dela.
+  emailVerificadoEm DateTime?
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  relatoriosAutorados  Relatorio[]      @relation("AutorRelatorio")
+  relatoriosExcluidos  Relatorio[]      @relation("ExcluidoPor")
+  acompanhamentos      Acompanhamento[] @relation("AutorAcompanhamento")
+  tokens               TokenAcesso[]
+
+  @@map("users")
+}
+
+model Estagiario {
+  id             String   @id @default(cuid())
+  nome           String
+  curso          String?
+  telefone       String?
+  email          String?
+  dataInicio     DateTime?
+  dataFim        DateTime?
+  cargaHoraria   Int?
+  ativo          Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  acompanhamentos Acompanhamento[]
+
+  @@map("estagiarios")
+}
+
+// Notas de acompanhamento que monitor/gestor registram ao longo do tempo
+// (como está indo, interesses, suporte dado etc) — histórico, não campo único
+model Acompanhamento {
+  id            String   @id @default(cuid())
+
+  estagiarioId  String
+  estagiario    Estagiario @relation(fields: [estagiarioId], references: [id])
+
+  autorId       String
+  autor         User     @relation("AutorAcompanhamento", fields: [autorId], references: [id])
+
+  conteudo      String
+  createdAt     DateTime @default(now())
+
+  @@map("acompanhamentos")
+}
+
+model Relatorio {
+  id              String          @id @default(cuid())
+
+  // Aba em texto livre, como digitada pela estagiária (ex: "Relatório Projeto X")
+  aba             String
+  // Versão normalizada (trim + lowercase) só pra agrupar/sugerir na busca — não exibida
+  abaNormalizada  String
+
+  tipoPadrao      TipoPadrao
+  status          StatusRelatorio @default(GERADO)
+
+  // Tudo que a estagiária preencheu: período, status, e a lista de projetos
+  // com suas datas e anotações cruas. A IA não escreve nada aqui — são os
+  // dados factuais, justamente os que ela não deve inventar.
+  // Formato em src/schemas/relatorio.ts (EntradaGeral | EntradaProjeto).
+  entrada         Json
+
+  // O que o DeepSeek escreveu, já na forma que o template .docx consome.
+  // Preenchido na criação e sobrescrito a cada regeneração.
+  conteudoGerado  Json
+
+  docxPath        String?  // preenchido sob demanda quando alguém exporta
+
+  autorId         String
+  autor           User     @relation("AutorRelatorio", fields: [autorId], references: [id])
+
+  postadoEm       DateTime?
+
+  excluidoEm      DateTime?
+  excluidoPorId   String?
+  excluidoPor     User?    @relation("ExcluidoPor", fields: [excluidoPorId], references: [id])
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([abaNormalizada])
+  @@index([autorId])
+  @@map("relatorios")
+}

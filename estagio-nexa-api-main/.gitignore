@@ -1,0 +1,20 @@
+node_modules/
+dist/
+
+# Segredos — o .env.example é o que vai versionado
+.env
+.env.*
+!.env.example
+
+# Docx gerados sob demanda
+output/
+
+# Templates reais da NEXA ficam de fora? NÃO — versione os .docx:
+# o docGenerator quebra sem eles e o build do Docker os copia.
+
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
+.vscode/
